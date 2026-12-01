@@ -24,6 +24,7 @@ y abre `http://localhost:8000`.
 - El recorte aplica una transformación de perspectiva (homografía), por lo que corrige la inclinación de la cámara. Si las proporciones se parecen a A4 o Carta, se ajustan a ellas.
 
 ## Limitaciones
+- Además segmenta por **color real** (papel frente a fondo, en los tres canales) y calcula el cuadrilátero que rodea todo el papel, aunque el fondo sea de tono parecido.
 - Solo se aceptan cuadriláteros con las cuatro esquinas entre 70° y 95° (constante `ANG` en `index.html`).
 - «Probar otro encuadre» recorre los encuadres alternativos detectados; si no hay ninguno, pasa a modo Manual y lo avisa.
 - La detección necesita contraste entre papel y fondo; si falla, usa el modo Manual.
