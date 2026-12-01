@@ -24,6 +24,7 @@ y abre `http://localhost:8000`.
 - El recorte aplica una transformación de perspectiva (homografía), por lo que corrige la inclinación de la cámara. Si las proporciones se parecen a A4 o Carta, se ajustan a ellas.
 
 ## Limitaciones
+- Solo se aceptan cuadriláteros con las cuatro esquinas entre 70° y 95° (constante `ANG` en `index.html`).
 - «Probar otro encuadre» recorre los encuadres alternativos detectados; si no hay ninguno, pasa a modo Manual y lo avisa.
 - La detección necesita contraste entre papel y fondo; si falla, usa el modo Manual.
 - Compartir usa el menú nativo (Web Share API); no se puede elegir WhatsApp, Gmail o Bluetooth directamente desde una web.

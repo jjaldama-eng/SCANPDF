@@ -78,6 +78,8 @@ return toC(r,w,h)}
 const VN=["Original","Blanco y negro","Color mejorado","B/N con contraste","B/N nítido","10 grises nítido"];
 /* Detección de documento (cuadrilátero) y corrección de perspectiva (homografía) */
 const INSET=()=>[[.05,.05],[.95,.05],[.95,.95],[.05,.95]];
+const ANG=[70,95];
+function okAng(Q){for(let i=0;i<4;i++){const p=Q[(i+3)%4],c=Q[i],n=Q[(i+1)%4],ax=p[0]-c[0],ay=p[1]-c[1],bx=n[0]-c[0],by=n[1]-c[1],l=Math.hypot(ax,ay)*Math.hypot(bx,by);if(!l)return false;const d=Math.acos(Math.max(-1,Math.min(1,(ax*bx+ay*by)/l)))*57.2958;if(d<ANG[0]||d>ANG[1])return false}return true}
 function bigComp(m,w,h){const lab=new Uint8Array(w*h),st=new Int32Array(w*h);let best=null;
 for(let i0=0;i0<w*h;i0++){if(!m[i0]||lab[i0])continue;let sp=0,n=0;st[sp++]=i0;lab[i0]=1;let a=[1e9,0,0],b=[-1e9,0,0],c=[-1e9,0,0],d=[1e9,0,0];
 while(sp){const i=st[--sp],x=i%w,y=(i-x)/w;n++;const s1=x+y,d1=x-y;if(s1<a[0])a=[s1,x,y];if(s1>b[0])b=[s1,x+1,y+1];if(d1>c[0])c=[d1,x+1,y];if(d1<d[0])d=[d1,x,y+1];
@@ -85,11 +87,11 @@ if(x>0&&m[i-1]&&!lab[i-1]){lab[i-1]=1;st[sp++]=i-1}if(x<w-1&&m[i+1]&&!lab[i+1]){
 if(!best||n>best.n)best={n,q:[[a[1],a[2]],[c[1],c[2]],[b[1],b[2]],[d[1],d[2]]]}}
 if(!best)return null;const q=best.q,f=best.n/(w*h);if(f<.1||f>.95)return null;
 let ar=0,sg=0,ok=true;for(let i=0;i<4;i++){const p=q[i],r=q[(i+1)%4],t=q[(i+2)%4];ar+=p[0]*r[1]-r[0]*p[1];const cr=(r[0]-p[0])*(t[1]-r[1])-(r[1]-p[1])*(t[0]-r[0]);if(cr===0)ok=false;else{if(!sg)sg=Math.sign(cr);else if(sg!==Math.sign(cr))ok=false}}
-const area=Math.abs(ar)/2;if(!ok||area<.1*w*h||area>.9*w*h)return null;const fill=Math.min(1,best.n/area);if(fill<.6)return null;
+const area=Math.abs(ar)/2;if(!ok||area<.1*w*h||area>.9*w*h||!okAng(q))return null;const fill=Math.min(1,best.n/area);if(fill<.6)return null;
 return{q:q.map(p=>[p[0]/w,p[1]/h]),sc:f*fill*fill*fill}}
 /* --- Detección por formas: bordes (Canny) + rectas (Hough) + mejor cuadrilátero --- */
 function canny(g,w,h){const N=w*h,gx=new Float32Array(N),gy=new Float32Array(N),mg=new Float32Array(N);let mx=0;
-for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,a=(g[i-w+1]+2*g[i+1]+g[i+w+1])-(g[i-w-1]+2*g[i-1]+g[i+w-1]),b=(g[i+w-1]+2*g[i+w]+g[i+w+1])-(g[i-w-1]+2*g[i-w]+g[i-w+1]);gx[i]=a;gy[i]=b;const m=Math.hypot(a,b);mg[i]=m;if(m>mx)mx=m}
+for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,a=(g[i-w+1]+2*g[i+1]+g[i+w+1])-(g[i-w-1]+2*g[i-1]+g[i+w-1]),b=(g[i+w-1]+2*g[i+w]+g[i+w+1])-(g[i-w-1]+2*g[i-w]+g[i-w+1]);gx[i]=a;gy[i]=b;const m=Math.sqrt(a*a+b*b);mg[i]=m;if(m>mx)mx=m}
 const hs=new Uint32Array(256);for(let i=0;i<N;i++)hs[Math.min(255,mg[i]/(mx||1)*255|0)]++;let c=0,hb=255;while(hb>0&&(c+=hs[hb])<N*.07)hb--;
 const hi=Math.max(hb/255*mx,.05*mx),lo=hi*.4,st=new Uint8Array(N),stack=[];
 for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,m=mg[i];if(m<lo)continue;let d=Math.atan2(gy[i],gx[i])*57.2958;d=(d+180)%180;let n1,n2;
@@ -98,7 +100,7 @@ if(m>=mg[n1]&&m>=mg[n2]){if(m>=hi){st[i]=2;stack.push(i)}else st[i]=1}}
 while(stack.length){const i=stack.pop();for(const o of[-w-1,-w,-w+1,-1,1,w-1,w,w+1]){const j=i+o;if(st[j]===1){st[j]=2;stack.push(j)}}}
 const E=new Float32Array(N).fill(NaN),pts=[];for(let i=0;i<N;i++)if(st[i]===2){E[i]=Math.atan2(gy[i],gx[i]);pts.push(i)}return{E,pts}}
 function houghLines(E,pts,w,h){const D=Math.ceil(Math.hypot(w,h)),R=2*D+1,acc=new Uint16Array(180*R);
-for(const i of pts){const x=i%w,y=(i-x)/w;let th=E[i];if(th<0)th+=Math.PI;const t0=Math.round(th*57.2958);for(let dt=-12;dt<=12;dt++){const t=((t0+dt)%180+180)%180,r=t/57.2958,rho=Math.round(x*Math.cos(r)+y*Math.sin(r))+D;acc[t*R+rho]++}}
+for(const i of pts){const x=i%w,y=(i-x)/w;let th=E[i];if(th<0)th+=Math.PI;const t0=Math.round(th*57.2958);for(let dt=-8;dt<=8;dt++){const t=((t0+dt)%180+180)%180,r=t/57.2958,rho=Math.round(x*Math.cos(r)+y*Math.sin(r))+D;acc[t*R+rho]++}}
 const minV=.22*Math.min(w,h),all=[];for(let t=0;t<180;t++)for(let r=0;r<R;r++){const v=acc[t*R+r];if(v>=minV)all.push([v,t/57.2958,r-D])}
 all.sort((a,b)=>b[0]-a[0]);const pool=[];for(const l of all){let dup=false;for(const k of pool){let dt=l[1]-k[1],rr=l[2];if(dt>Math.PI/2){dt-=Math.PI;rr=-rr}else if(dt<-Math.PI/2){dt+=Math.PI;rr=-rr}if(Math.abs(dt)<.1&&Math.abs(rr-k[2])<8){dup=true;break}}if(!dup){pool.push(l);if(pool.length>=80)break}}
 const bk={};for(const l of pool){if(l[1]*57.3>172.5){l[1]-=Math.PI;l[2]=-l[2]}const key=Math.floor((l[1]*57.3+7.5)/15);(bk[key]=bk[key]||[]).push(l)}
@@ -111,12 +113,12 @@ function inter(l1,l2){const c1=Math.cos(l1[1]),s1=Math.sin(l1[1]),c2=Math.cos(l2
 function shapeQuads(g,w,h){const{E,pts}=canny(blur(blur(g,w,h,1),w,h,1),w,h),L=houghLines(E,pts,w,h),n=L.length,out=[],mx=.03*w,my=.03*h;if(n<4)return out;
 const angd=(a,b)=>{let d=Math.abs(a[1]-b[1])%Math.PI;return Math.min(d,Math.PI-d)};
 for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)for(let k=j+1;k<n;k++)for(let m=k+1;m<n;m++){const S=[L[i],L[j],L[k],L[m]];
-for(const[p0,p1,q0,q1]of[[0,1,2,3],[0,2,1,3],[0,3,1,2]]){const A=S[p0],B=S[p1],C=S[q0],D=S[q1];if(angd(A,B)>.7||angd(C,D)>.7)continue;
+for(const[p0,p1,q0,q1]of[[0,1,2,3],[0,2,1,3],[0,3,1,2]]){const A=S[p0],B=S[p1],C=S[q0],D=S[q1];if(angd(A,B)>.5||angd(C,D)>.5||angd(A,C)<1.1||angd(A,D)<1.1||angd(B,C)<1.1||angd(B,D)<1.1)continue;
 const P=[inter(A,C),inter(A,D),inter(B,D),inter(B,C)];if(P.some(q=>!q||q[0]<-mx||q[1]<-my||q[0]>w+mx||q[1]>h+my))continue;
 const cx=(P[0][0]+P[1][0]+P[2][0]+P[3][0])/4,cy=(P[0][1]+P[1][1]+P[2][1]+P[3][1])/4;P.sort((u,v)=>Math.atan2(u[1]-cy,u[0]-cx)-Math.atan2(v[1]-cy,v[0]-cx));
 let ar=0,sg=0,ok=true;for(let t=0;t<4;t++){const u=P[t],v=P[(t+1)%4],o=P[(t+2)%4];ar+=u[0]*v[1]-v[0]*u[1];const cr=(v[0]-u[0])*(o[1]-v[1])-(v[1]-u[1])*(o[0]-v[0]);if(cr===0)ok=false;else if(!sg)sg=Math.sign(cr);else if(sg!==Math.sign(cr))ok=false}
 const af=Math.abs(ar)/2/(w*h);if(!ok||af<.12||af>.98)continue;
-let t0=0;for(let t=1;t<4;t++)if(P[t][0]+P[t][1]<P[t0][0]+P[t0][1])t0=t;const Q=[0,1,2,3].map(t=>P[(t0+t)%4]);
+let t0=0;for(let t=1;t<4;t++)if(P[t][0]+P[t][1]<P[t0][0]+P[t0][1])t0=t;const Q=[0,1,2,3].map(t=>P[(t0+t)%4]);if(!okAng(Q))continue;
 const sp=[0,1,2,3].map(t=>sideSupport(Q[t],Q[(t+1)%4],E,w,h)),mean=(sp[0]+sp[1]+sp[2]+sp[3])/4,mn=Math.min(...sp);if(mn<.5||mean<.65)continue;
 out.push({q:Q.map(q=>[Math.min(1,Math.max(0,q[0]/w)),Math.min(1,Math.max(0,q[1]/h))]),sc:(.5*mean+.5*mn)*Math.pow(af,.8)})}}
 return out}
@@ -172,7 +174,7 @@ show(1,`<h2>${idx===null?"Página "+(S.pages.length+1):"Repetir página "+(idx+1
 `<button class="sec" id="up">Elegir foto</button><button id="sh" disabled>Capturar</button>`);
 $("#up").onclick=()=>$("#fi").click();$("#fi").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const b=await createImageBitmap(f),c=mk(b.width,b.height);c.getContext("2d").drawImage(b,0,0);add(scale(c,3600))}catch(x){$("#cm").innerHTML='<span class="err">No se pudo leer la imagen.</span>'}};
 (async()=>{try{if(!navigator.mediaDevices?.getUserMedia)throw 0;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:4096},height:{ideal:3072}},audio:false});const v=$("#v");v.srcObject=stream;await v.play();$("#cm").style.display="none";const fit=()=>{const cm=$(".cam");if(!cm||!v.videoWidth)return;cm.style.aspectRatio=v.videoWidth+"/"+v.videoHeight;cm.style.width="min(100%,"+(58*v.videoWidth/v.videoHeight).toFixed(1)+"vh)"};fit();v.onloadedmetadata=fit;S.lq=null;let miss=0;
-const tick=()=>{const lp=$("#lp");if(!lp)return;if(!v.videoWidth){S.lt=setTimeout(tick,300);return}let q=null;try{const r=detectAll(v,170);q=r.length?r[0].q:null}catch(e){}if(q){miss=0;S.lq=S.lq?q.map((p,i)=>[(p[0]+S.lq[i][0])/2,(p[1]+S.lq[i][1])/2]):q}else if(++miss>3)S.lq=null;
+const tick=()=>{const lp=$("#lp");if(!lp)return;if(!v.videoWidth){S.lt=setTimeout(tick,300);return}let q=null;try{const r=detectAll(v,140);if(r.length){q=r[0].q;if(S.lq){const dd=c=>Math.max(...c.q.map((p,i)=>Math.hypot(p[0]-S.lq[i][0],p[1]-S.lq[i][1]))),n=r.filter(c=>c.sc>=.6*r[0].sc).sort((x,y)=>dd(x)-dd(y))[0];if(n&&dd(n)<.12)q=n.q}}}catch(e){}if(q){miss=0;S.lq=S.lq?q.map((p,i)=>[p[0]*.4+S.lq[i][0]*.6,p[1]*.4+S.lq[i][1]*.6]):q}else if(++miss>3)S.lq=null;
 lp.setAttribute("points",S.lq?S.lq.map(p=>p.join(",")).join(" "):"");$("#gd").style.display=S.lq?"none":"";$("#st").textContent=S.lq?"Documento detectado":"Buscando documento…";S.lt=setTimeout(tick,200)};tick();const b=$("#sh");b.disabled=false;b.onclick=()=>{const c=mk(v.videoWidth,v.videoHeight);c.getContext("2d").drawImage(v,0,0);add(c)}}catch(e){const m=$("#cm");const st0=$("#st");if(st0)st0.style.display="none";if(m)m.innerHTML=`<span>No se pudo abrir la cámara (permiso denegado o no disponible en este entorno). Usa «Elegir foto», que abre la cámara del sistema, o </span><button class="sm" id="rt">Reintentar</button>`;const r=$("#rt");if(r)r.onclick=()=>cam(S.retake)}})()}
 function add(c){const cs=cands(c),q=cs[0]||S.lq||INSET(),p={src:c,cs,ci:0,autoQ:q,crop:q.map(a=>a.slice()),mode:cs.length||S.lq?"auto":"man",ver:1,msg:cs.length||S.lq?"":"No se ha detectado el documento automáticamente (poco contraste con el fondo). Ajusta las esquinas a mano."};p.th=durl(c);if(S.retake!==null&&S.retake!==undefined){S.pages[S.retake]=p;S.retake=null}else S.pages.push(p);pages()}
 /* Páginas */
