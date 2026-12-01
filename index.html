@@ -28,8 +28,8 @@ h1{font-size:30px;margin:8px 0}h2{font-size:21px;margin:4px 0 10px}
 p{margin:6px 0}.mut{color:var(--mut);font-size:15px}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:12px;margin-bottom:10px}
 .hero{text-align:center;padding-top:8vh}.logo{font-size:64px}
-.cam{position:relative;background:#000;border-radius:16px;overflow:hidden;aspect-ratio:3/4;max-height:62vh;margin:0 auto}
-.cam video{width:100%;height:100%;object-fit:cover}
+.cam{position:relative;background:#000;border-radius:16px;overflow:hidden;aspect-ratio:3/4;width:min(100%,46vh);margin:0 auto}
+.cam video{width:100%;height:100%;object-fit:fill}.cam svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.st{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.65);color:#fff;font-size:14px;padding:3px 10px;border-radius:99px}
 .guide{position:absolute;inset:9% 8%;border:3px dashed #fff;border-radius:10px;pointer-events:none;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
 .cm{position:absolute;left:0;right:0;bottom:0;padding:10px;color:#fff;background:rgba(0,0,0,.6);font-size:15px;text-align:center}
 .row{display:flex;gap:10px;align-items:center}.row .grow{flex:1}
@@ -76,15 +76,30 @@ else if(v===5)r=adapt(sharp(stretch(g),w,h,2),w,h,.92);
 else r=sharp(stretch(g),w,h,1.5).map(x=>Math.round(cl(x)/255*9)*255/9);
 return toC(r,w,h)}
 const VN=["Original","Blanco y negro","Color mejorado","B/N con contraste","B/N nítido","10 grises nítido"];
-/* Detección de bordes (documento más claro que el fondo) y recorte con perspectiva */
-function auto(c){const s=Math.min(1,240/c.width),w=Math.max(8,c.width*s|0),h=Math.max(8,c.height*s|0),t=mk(w,h);t.getContext("2d").drawImage(c,0,0,w,h);const g=G(t),th=otsu(g),R=new Float32Array(h),C=new Float32Array(w);let n=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(g[y*w+x]>th){R[y]++;C[x]++;n++}
-let y0=0,y1=h-1,x0=0,x1=w-1;while(y0<h&&R[y0]<.25*w)y0++;while(y1>0&&R[y1]<.25*w)y1--;while(x0<w&&C[x0]<.25*h)x0++;while(x1>0&&C[x1]<.25*h)x1--;
-if(n>.92*w*h||x1-x0<.3*w||y1-y0<.3*h){x0=.05*w;x1=.95*w;y0=.05*h;y1=.95*h}
-const a=Math.max(0,x0/w-.005),b=Math.min(1,(x1+1)/w+.005),d=Math.max(0,y0/h-.005),e=Math.min(1,(y1+1)/h+.005);return[[a,d],[b,d],[b,e],[a,e]]}
-function warp(src,q){const P=q.map(p=>[p[0]*src.width,p[1]*src.height]),dd=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);let W=(dd(P[0],P[1])+dd(P[3],P[2]))/2,H=(dd(P[0],P[3])+dd(P[1],P[2]))/2;const k=Math.min(1,2600/Math.max(W,H));W=Math.max(2,Math.round(W*k));H=Math.max(2,Math.round(H*k));
-const o=mk(W,H),ox=o.getContext("2d"),oi=ox.createImageData(W,H),sw=src.width,sh=src.height,sd=src.getContext("2d").getImageData(0,0,sw,sh).data;
-for(let y=0;y<H;y++){const v=y/(H-1),lx=P[0][0]+(P[3][0]-P[0][0])*v,ly=P[0][1]+(P[3][1]-P[0][1])*v,rx=P[1][0]+(P[2][0]-P[1][0])*v,ry=P[1][1]+(P[2][1]-P[1][1])*v;
-for(let x=0;x<W;x++){const u=x/(W-1),sx=Math.min(sw-1,Math.max(0,Math.round(lx+(rx-lx)*u))),sy=Math.min(sh-1,Math.max(0,Math.round(ly+(ry-ly)*u))),i=(sy*sw+sx)*4,j=(y*W+x)*4;oi.data[j]=sd[i];oi.data[j+1]=sd[i+1];oi.data[j+2]=sd[i+2];oi.data[j+3]=255}}
+/* Detección de documento (cuadrilátero) y corrección de perspectiva (homografía) */
+const INSET=()=>[[.05,.05],[.95,.05],[.95,.95],[.05,.95]];
+function bigComp(m,w,h){const lab=new Uint8Array(w*h),st=new Int32Array(w*h);let best=null;
+for(let i0=0;i0<w*h;i0++){if(!m[i0]||lab[i0])continue;let sp=0,n=0;st[sp++]=i0;lab[i0]=1;let a=[1e9,0,0],b=[-1e9,0,0],c=[-1e9,0,0],d=[1e9,0,0];
+while(sp){const i=st[--sp],x=i%w,y=(i-x)/w;n++;const s1=x+y,d1=x-y;if(s1<a[0])a=[s1,x,y];if(s1>b[0])b=[s1,x+1,y+1];if(d1>c[0])c=[d1,x+1,y];if(d1<d[0])d=[d1,x,y+1];
+if(x>0&&m[i-1]&&!lab[i-1]){lab[i-1]=1;st[sp++]=i-1}if(x<w-1&&m[i+1]&&!lab[i+1]){lab[i+1]=1;st[sp++]=i+1}if(y>0&&m[i-w]&&!lab[i-w]){lab[i-w]=1;st[sp++]=i-w}if(y<h-1&&m[i+w]&&!lab[i+w]){lab[i+w]=1;st[sp++]=i+w}}
+if(!best||n>best.n)best={n,q:[[a[1],a[2]],[c[1],c[2]],[b[1],b[2]],[d[1],d[2]]]}}
+if(!best)return null;const q=best.q,f=best.n/(w*h);if(f<.1||f>.93)return null;
+let ar=0,sg=0,ok=true;for(let i=0;i<4;i++){const p=q[i],r=q[(i+1)%4],t=q[(i+2)%4];ar+=p[0]*r[1]-r[0]*p[1];const cr=(r[0]-p[0])*(t[1]-r[1])-(r[1]-p[1])*(t[0]-r[0]);if(cr===0)ok=false;else{if(!sg)sg=Math.sign(cr);else if(sg!==Math.sign(cr))ok=false}}
+if(!ok||Math.abs(ar)/2<.1*w*h)return null;return q.map(p=>[p[0]/w,p[1]/h])}
+function detectQuad(src){const sw=src.videoWidth||src.width,sh=src.videoHeight||src.height;if(!sw||!sh)return null;const k=200/Math.max(sw,sh),w=Math.max(8,Math.round(sw*k)),h=Math.max(8,Math.round(sh*k)),t=mk(w,h);t.getContext("2d",{willReadFrequently:true}).drawImage(src,0,0,w,h);
+const g=blur(G(t),w,h,2),th=otsu(g);for(const pol of[1,-1]){const m=new Uint8Array(w*h);for(let i=0;i<m.length;i++)m[i]=(pol>0?g[i]>th:g[i]<=th)?1:0;const q=bigComp(m,w,h);if(q)return q}return null}
+const auto=c=>detectQuad(c)||INSET();
+function homog(S0,D){const A=[],b=[];for(let i=0;i<4;i++){const[x,y]=S0[i],[u,v]=D[i];A.push([x,y,1,0,0,0,-u*x,-u*y]);b.push(u);A.push([0,0,0,x,y,1,-v*x,-v*y]);b.push(v)}
+for(let i=0;i<8;i++){let m=i;for(let r=i+1;r<8;r++)if(Math.abs(A[r][i])>Math.abs(A[m][i]))m=r;[A[i],A[m]]=[A[m],A[i]];[b[i],b[m]]=[b[m],b[i]];for(let r=i+1;r<8;r++){const f=A[r][i]/A[i][i];for(let c=i;c<8;c++)A[r][c]-=f*A[i][c];b[r]-=f*b[i]}}
+const h=new Array(8);for(let i=7;i>=0;i--){let t=b[i];for(let c=i+1;c<8;c++)t-=A[i][c]*h[c];h[i]=t/A[i][i]}return h}
+function warp(src,q){const sw=src.width,sh=src.height,P=q.map(p=>[p[0]*sw,p[1]*sh]),dd=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+let W=Math.max(dd(P[0],P[1]),dd(P[3],P[2])),H=Math.max(dd(P[0],P[3]),dd(P[1],P[2]));
+const r=Math.max(W,H)/Math.min(W,H);for(const t of[1.4142,1.2941])if(Math.abs(r/t-1)<.06){if(W>=H)H=W/t;else W=H/t;break}
+const k=Math.min(1,2600/Math.max(W,H));W=Math.max(2,Math.round(W*k));H=Math.max(2,Math.round(H*k));
+const m=homog([[0,0],[W,0],[W,H],[0,H]],P),o=mk(W,H),ox=o.getContext("2d"),oi=ox.createImageData(W,H),od=oi.data,sd=src.getContext("2d").getImageData(0,0,sw,sh).data;
+for(let y=0;y<H;y++)for(let x=0;x<W;x++){const dn=m[6]*x+m[7]*y+1;let u=(m[0]*x+m[1]*y+m[2])/dn,v=(m[3]*x+m[4]*y+m[5])/dn;u=u<0?0:u>sw-1?sw-1:u;v=v<0?0:v>sh-1?sh-1:v;
+const x0=u|0,y0=v|0,x1=x0<sw-1?x0+1:x0,y1=y0<sh-1?y0+1:y0,fx=u-x0,fy=v-y0,i00=(y0*sw+x0)*4,i10=(y0*sw+x1)*4,i01=(y1*sw+x0)*4,i11=(y1*sw+x1)*4,j=(y*W+x)*4;
+for(let c=0;c<3;c++)od[j+c]=(sd[i00+c]*(1-fx)+sd[i10+c]*fx)*(1-fy)+(sd[i01+c]*(1-fx)+sd[i11+c]*fx)*fy;od[j+3]=255}
 ox.putImageData(oi,0,0);return o}
 const jpg=c=>new Promise(r=>c.toBlob(b=>r(b),"image/jpeg",.92));
 /* ===== PDF (JPEG sin recomprimir) ===== */
@@ -102,7 +117,7 @@ const S={pages:[],cur:0,vc:0,name:"",file:null,urls:[]};
 const app=document.getElementById("app"),$=s=>document.querySelector(s);
 const STEPS=["Escanear","Recortar","Versión","PDF","Compartir","Guardar"];
 let stream=null;
-function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
+function stopCam(){clearInterval(S.lt);if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
 function show(step,body,foot){stopCam();app.innerHTML=(step?`<div class="top"><img src="${LOGO_S}" alt="" width="28" height="28" style="border-radius:50%"><b>SCANPDF</b><span class="s">Paso ${step} de 6 · ${STEPS[step-1]}</span><span class="pill">${S.pages.length} pág.</span><button class="ghost" id="cx">Cancelar</button></div><div class="bar"><i style="width:${step/6*100}%"></i></div>`:"")+`<main>${body}</main>`+(foot?`<footer>${foot}</footer>`:"");const c=$("#cx");if(c)c.onclick=cancel}
 const busy=(t,step)=>show(step,`<div class="sp" role="status"></div><p class="mut" style="text-align:center">${t}</p>`);
 function ask(t,ok,no){return new Promise(r=>{const d=document.createElement("div");d.className="md";d.innerHTML=`<div class="card" role="dialog"><p>${t}</p><div class="row"><button class="sec" id="n">${no}</button><button id="y">${ok}</button></div></div>`;document.body.appendChild(d);$("#y").onclick=()=>{d.remove();r(true)};$("#n").onclick=()=>{d.remove();r(false)}})}
@@ -112,22 +127,26 @@ const durl=(c,m=200)=>scale(c,m).toDataURL("image/jpeg",.7);
 function home(){show(0,`<div class="hero"><img src="${LOGO}" alt="Logo de SCANPDF" width="170" height="170" style="border-radius:50%"><h1>SCANPDF</h1><p class="mut">Escanea documentos en papel, conviértelos en PDF y compártelos.</p></div>`,`<button id="go" style="font-size:20px;min-height:64px">Escanear documento</button>`+(S.pages.length?`<button class="sec" id="rs">Continuar (${S.pages.length} pág.)</button>`:""));$("#go").onclick=()=>cam();const r=$("#rs");if(r)r.onclick=pages}
 /* Cámara */
 function cam(idx=null){S.retake=idx;
-show(1,`<h2>${idx===null?"Página "+(S.pages.length+1):"Repetir página "+(idx+1)}</h2><div class="cam"><video id="v" autoplay playsinline muted></video><div class="guide"></div><div class="cm" id="cm">Necesitamos la cámara para fotografiar tus documentos. Acepta el permiso cuando el sistema lo pida.</div></div><p class="mut">Coloca la hoja dentro del marco, con buena luz y sobre un fondo oscuro.</p><input type="file" id="fi" accept="image/*" capture="environment" hidden>`,
+show(1,`<h2>${idx===null?"Página "+(S.pages.length+1):"Repetir página "+(idx+1)}</h2><div class="cam"><video id="v" autoplay playsinline muted></video><div class="guide" id="gd"></div><svg viewBox="0 0 1 1" preserveAspectRatio="none"><polygon id="lp" points="" fill="rgba(0,255,0,.18)" stroke="#00ff00" stroke-width="3" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg><div class="st" id="st">Buscando documento…</div><div class="cm" id="cm">Necesitamos la cámara para fotografiar tus documentos. Acepta el permiso cuando el sistema lo pida.</div></div><p class="mut">Coloca la hoja sobre un fondo de distinto tono. La app marca en verde el encuadre detectado.</p><input type="file" id="fi" accept="image/*" capture="environment" hidden>`,
 `<button class="sec" id="up">Elegir foto</button><button id="sh" disabled>Capturar</button>`);
 $("#up").onclick=()=>$("#fi").click();$("#fi").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const b=await createImageBitmap(f),c=mk(b.width,b.height);c.getContext("2d").drawImage(b,0,0);add(scale(c,3600))}catch(x){$("#cm").innerHTML='<span class="err">No se pudo leer la imagen.</span>'}};
-(async()=>{try{if(!navigator.mediaDevices?.getUserMedia)throw 0;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:4096},height:{ideal:3072}},audio:false});const v=$("#v");v.srcObject=stream;await v.play();$("#cm").style.display="none";const b=$("#sh");b.disabled=false;b.onclick=()=>{const c=mk(v.videoWidth,v.videoHeight);c.getContext("2d").drawImage(v,0,0);add(c)}}catch(e){const m=$("#cm");if(m)m.innerHTML=`<span>No se pudo abrir la cámara (permiso denegado o no disponible en este entorno). Usa «Elegir foto», que abre la cámara del sistema, o </span><button class="sm" id="rt">Reintentar</button>`;const r=$("#rt");if(r)r.onclick=()=>cam(S.retake)}})()}
-function add(c){const p={src:c,crop:auto(c),ver:1};p.th=durl(c);if(S.retake!==null&&S.retake!==undefined){S.pages[S.retake]=p;S.retake=null}else S.pages.push(p);pages()}
+(async()=>{try{if(!navigator.mediaDevices?.getUserMedia)throw 0;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:4096},height:{ideal:3072}},audio:false});const v=$("#v");v.srcObject=stream;await v.play();$("#cm").style.display="none";const fit=()=>{const cm=$(".cam");if(!cm||!v.videoWidth)return;cm.style.aspectRatio=v.videoWidth+"/"+v.videoHeight;cm.style.width="min(100%,"+(58*v.videoWidth/v.videoHeight).toFixed(1)+"vh)"};fit();v.onloadedmetadata=fit;S.lq=null;let miss=0;
+S.lt=setInterval(()=>{const lp=$("#lp");if(!lp||!v.videoWidth)return;let q=null;try{q=detectQuad(v)}catch(e){}if(q){miss=0;S.lq=S.lq?q.map((p,i)=>[(p[0]+S.lq[i][0])/2,(p[1]+S.lq[i][1])/2]):q}else if(++miss>3)S.lq=null;
+lp.setAttribute("points",S.lq?S.lq.map(p=>p.join(",")).join(" "):"");$("#gd").style.display=S.lq?"none":"";$("#st").textContent=S.lq?"Documento detectado":"Buscando documento…"},250);const b=$("#sh");b.disabled=false;b.onclick=()=>{const c=mk(v.videoWidth,v.videoHeight);c.getContext("2d").drawImage(v,0,0);add(c)}}catch(e){const m=$("#cm");const st0=$("#st");if(st0)st0.style.display="none";if(m)m.innerHTML=`<span>No se pudo abrir la cámara (permiso denegado o no disponible en este entorno). Usa «Elegir foto», que abre la cámara del sistema, o </span><button class="sm" id="rt">Reintentar</button>`;const r=$("#rt");if(r)r.onclick=()=>cam(S.retake)}})()}
+function add(c){const q=detectQuad(c)||S.lq||INSET(),p={src:c,autoQ:q,crop:q.map(a=>a.slice()),mode:"auto",ver:1};p.th=durl(c);if(S.retake!==null&&S.retake!==undefined){S.pages[S.retake]=p;S.retake=null}else S.pages.push(p);pages()}
 /* Páginas */
 function pages(){const L=S.pages;show(1,`<h2>Página ${L.length}</h2>`+(L.length?L.map((p,i)=>`<div class="card row"><img class="th" src="${p.th}" alt="Página ${i+1}"><div class="grow"><b>Página ${i+1}</b></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="sm sec" data-a="u" data-i="${i}" aria-label="Subir" ${i?"":"disabled"}>▲</button><button class="sm sec" data-a="d" data-i="${i}" aria-label="Bajar" ${i<L.length-1?"":"disabled"}>▼</button><button class="sm sec" data-a="r" data-i="${i}">Repetir</button><button class="sm sec" data-a="x" data-i="${i}" style="color:var(--dan);border-color:var(--dan)">Eliminar</button></div></div>`).join(""):`<p class="mut">No hay páginas. Pulsa «Añadir página».</p>`),`<button class="sec" id="ad">Añadir página</button><button id="fn" ${L.length?"":"disabled"}>Finalizar escaneo</button>`);
 $("#ad").onclick=()=>cam();$("#fn").onclick=()=>{S.cur=0;crop()};
 document.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{const i=+b.dataset.i,a=b.dataset.a;if(a==="r")return cam(i);if(a==="x")L.splice(i,1);else{const j=a==="u"?i-1:i+1;[L[i],L[j]]=[L[j],L[i]]}pages()})}
 /* Recorte */
-function crop(){const p=S.pages[S.cur];if(!p){return pages()}p.pv=p.pv||scale(p.src,1200).toDataURL("image/jpeg",.85);
-show(2,`<h2>Página ${S.cur+1} de ${S.pages.length}</h2><p class="mut">Arrastra las esquinas para ajustar el recorte.</p><div style="text-align:center"><div class="cw" id="cw"><img src="${p.pv}" alt="Página ${S.cur+1}"><svg viewBox="0 0 1 1" preserveAspectRatio="none"><polygon id="pg" fill="rgba(37,87,214,.18)" stroke="#2557d6" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>${[0,1,2,3].map(i=>`<div class="hd" data-k="${i}" role="slider" aria-label="Esquina ${i+1}"></div>`).join("")}</div></div><div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="sm sec" id="rt">⟳ Girar</button><button class="sm sec" id="au">Detectar bordes</button><button class="sm sec" id="rp">Repetir foto</button></div>`,
+function crop(){const p=S.pages[S.cur];if(!p){return pages()}p.pv=p.pv||scale(p.src,1200).toDataURL("image/jpeg",.85);const man=p.mode==="man";
+show(2,`<h2>Página ${S.cur+1} de ${S.pages.length}</h2><div class="row" style="margin-bottom:8px"><button class="sm${man?" sec":""}" id="ma" style="flex:1" aria-pressed="${!man}">Encuadre automático</button><button class="sm${man?"":" sec"}" id="mm" style="flex:1" aria-pressed="${man}">Manual</button></div><p class="mut">${man?"Arrastra las esquinas para ajustar el recorte.":"La app ha quitado el fondo y corregirá la perspectiva. Si no es correcto, elige «Manual»."}</p><div style="text-align:center"><div class="cw" id="cw"><img src="${p.pv}" alt="Página ${S.cur+1}"><svg viewBox="0 0 1 1" preserveAspectRatio="none"><polygon id="pg" fill="rgba(0,255,0,.15)" stroke="#00c853" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>${[0,1,2,3].map(i=>`<div class="hd" data-k="${i}" ${man?"":"hidden"} role="slider" aria-label="Esquina ${i+1}"></div>`).join("")}</div></div><div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="sm sec" id="rt">⟳ Girar</button><button class="sm sec" id="au">Detectar de nuevo</button><button class="sm sec" id="rp">Repetir foto</button></div>`,
 `<button class="sec" id="pr" ${S.cur?"":"disabled"}>Anterior</button><button class="sec" id="nx" ${S.cur<S.pages.length-1?"":"disabled"}>Siguiente</button><button id="ok">Continuar</button>`);
-const cw=$("#cw"),hs=[...document.querySelectorAll(".hd")];const draw=()=>{hs.forEach((h,i)=>{h.style.left=p.crop[i][0]*100+"%";h.style.top=p.crop[i][1]*100+"%"});$("#pg").setAttribute("points",p.crop.map(q=>q.join(",")).join(" "))};draw();
+const cw=$("#cw"),hs=[...document.querySelectorAll(".hd")],cp=()=>p.autoQ.map(a=>a.slice());const draw=()=>{hs.forEach((h,i)=>{h.style.left=p.crop[i][0]*100+"%";h.style.top=p.crop[i][1]*100+"%"});$("#pg").setAttribute("points",p.crop.map(q=>q.join(",")).join(" "))};draw();
 hs.forEach(h=>{h.onpointerdown=e=>{h.setPointerCapture(e.pointerId);e.preventDefault()};h.onpointermove=e=>{if(!h.hasPointerCapture(e.pointerId))return;const r=cw.getBoundingClientRect();p.crop[+h.dataset.k]=[Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))];draw()}});
-$("#rt").onclick=()=>{p.src=rot(p.src);p.crop=auto(p.src);p.pv=null;p.th=durl(p.src);crop()};$("#au").onclick=()=>{p.crop=auto(p.src);draw()};$("#rp").onclick=()=>cam(S.cur);
+$("#ma").onclick=()=>{p.mode="auto";p.crop=cp();crop()};$("#mm").onclick=()=>{p.mode="man";crop()};
+$("#rt").onclick=()=>{p.src=rot(p.src);p.autoQ=auto(p.src);p.crop=cp();p.pv=null;p.th=durl(p.src);crop()};
+$("#au").onclick=()=>{p.autoQ=auto(p.src);p.crop=cp();p.mode="auto";crop()};$("#rp").onclick=()=>cam(S.cur);
 $("#pr").onclick=()=>{S.cur--;crop()};$("#nx").onclick=()=>{S.cur++;crop()};$("#ok").onclick=toVer}
 /* Versiones */
 async function toVer(){busy("Recortando páginas…",3);await new Promise(r=>setTimeout(r,30));for(const p of S.pages){p.cr=warp(p.src,p.crop);p.sm=scale(p.cr,420);p.vp=null}S.vc=0;vers()}

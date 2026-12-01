@@ -18,7 +18,13 @@ y abre `http://localhost:8000`.
 - `index.html`: app completa (interfaz, procesamiento de imagen, generación de PDF, compartir y guardar).
 - `manifest.webmanifest` y `assets/`: iconos y metadatos para «Añadir a pantalla de inicio».
 
+## Encuadre y perspectiva
+- En la cámara, la app detecta el documento en tiempo real (fondo distinto del papel) y lo marca en verde.
+- Tras capturar, se elige entre **Encuadre automático** o **Manual** (arrastrar esquinas).
+- El recorte aplica una transformación de perspectiva (homografía), por lo que corrige la inclinación de la cámara. Si las proporciones se parecen a A4 o Carta, se ajustan a ellas.
+
 ## Limitaciones
+- La detección necesita contraste entre papel y fondo; si falla, usa el modo Manual.
 - Compartir usa el menú nativo (Web Share API); no se puede elegir WhatsApp, Gmail o Bluetooth directamente desde una web.
 - Guardar en Descargas usa `showSaveFilePicker` si existe; si no, inicia una descarga normal.
 - Sin service worker: no funciona sin conexión ni es instalable como PWA completa. Para una app nativa, usar Capacitor o React Native.
