@@ -87,9 +87,46 @@ if(!best)return null;const q=best.q,f=best.n/(w*h);if(f<.1||f>.95)return null;
 let ar=0,sg=0,ok=true;for(let i=0;i<4;i++){const p=q[i],r=q[(i+1)%4],t=q[(i+2)%4];ar+=p[0]*r[1]-r[0]*p[1];const cr=(r[0]-p[0])*(t[1]-r[1])-(r[1]-p[1])*(t[0]-r[0]);if(cr===0)ok=false;else{if(!sg)sg=Math.sign(cr);else if(sg!==Math.sign(cr))ok=false}}
 const area=Math.abs(ar)/2;if(!ok||area<.1*w*h||area>.9*w*h)return null;const fill=Math.min(1,best.n/area);if(fill<.6)return null;
 return{q:q.map(p=>[p[0]/w,p[1]/h]),sc:f*fill*fill*fill}}
-function detectAll(src){const sw=src.videoWidth||src.width,sh=src.videoHeight||src.height;if(!sw||!sh)return[];const k=200/Math.max(sw,sh),w=Math.max(8,Math.round(sw*k)),h=Math.max(8,Math.round(sh*k)),t=mk(w,h);t.getContext("2d",{willReadFrequently:true}).drawImage(src,0,0,w,h);
-const g=blur(G(t),w,h,2),th=otsu(g),out=[];for(const pol of[1,-1])for(const f of[1,.85,1.15,.7,1.3]){const T=th*f,m=new Uint8Array(w*h);for(let i=0;i<m.length;i++)m[i]=(pol>0?g[i]>T:g[i]<=T)?1:0;const r=bigComp(m,w,h);if(r)out.push(r)}
-out.sort((a,b)=>b.sc-a.sc);const u=[];for(const r of out)if(!u.some(x=>x.q.every((p,i)=>Math.hypot(p[0]-r.q[i][0],p[1]-r.q[i][1])<.04)))u.push(r);return u.slice(0,5)}
+/* --- Detección por formas: bordes (Canny) + rectas (Hough) + mejor cuadrilátero --- */
+function canny(g,w,h){const N=w*h,gx=new Float32Array(N),gy=new Float32Array(N),mg=new Float32Array(N);let mx=0;
+for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,a=(g[i-w+1]+2*g[i+1]+g[i+w+1])-(g[i-w-1]+2*g[i-1]+g[i+w-1]),b=(g[i+w-1]+2*g[i+w]+g[i+w+1])-(g[i-w-1]+2*g[i-w]+g[i-w+1]);gx[i]=a;gy[i]=b;const m=Math.hypot(a,b);mg[i]=m;if(m>mx)mx=m}
+const hs=new Uint32Array(256);for(let i=0;i<N;i++)hs[Math.min(255,mg[i]/(mx||1)*255|0)]++;let c=0,hb=255;while(hb>0&&(c+=hs[hb])<N*.07)hb--;
+const hi=Math.max(hb/255*mx,.05*mx),lo=hi*.4,st=new Uint8Array(N),stack=[];
+for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,m=mg[i];if(m<lo)continue;let d=Math.atan2(gy[i],gx[i])*57.2958;d=(d+180)%180;let n1,n2;
+if(d<22.5||d>=157.5){n1=i-1;n2=i+1}else if(d<67.5){n1=i-w-1;n2=i+w+1}else if(d<112.5){n1=i-w;n2=i+w}else{n1=i-w+1;n2=i+w-1}
+if(m>=mg[n1]&&m>=mg[n2]){if(m>=hi){st[i]=2;stack.push(i)}else st[i]=1}}
+while(stack.length){const i=stack.pop();for(const o of[-w-1,-w,-w+1,-1,1,w-1,w,w+1]){const j=i+o;if(st[j]===1){st[j]=2;stack.push(j)}}}
+const E=new Float32Array(N).fill(NaN),pts=[];for(let i=0;i<N;i++)if(st[i]===2){E[i]=Math.atan2(gy[i],gx[i]);pts.push(i)}return{E,pts}}
+function houghLines(E,pts,w,h){const D=Math.ceil(Math.hypot(w,h)),R=2*D+1,acc=new Uint16Array(180*R);
+for(const i of pts){const x=i%w,y=(i-x)/w;let th=E[i];if(th<0)th+=Math.PI;const t0=Math.round(th*57.2958);for(let dt=-12;dt<=12;dt++){const t=((t0+dt)%180+180)%180,r=t/57.2958,rho=Math.round(x*Math.cos(r)+y*Math.sin(r))+D;acc[t*R+rho]++}}
+const minV=.22*Math.min(w,h),all=[];for(let t=0;t<180;t++)for(let r=0;r<R;r++){const v=acc[t*R+r];if(v>=minV)all.push([v,t/57.2958,r-D])}
+all.sort((a,b)=>b[0]-a[0]);const pool=[];for(const l of all){let dup=false;for(const k of pool){let dt=l[1]-k[1],rr=l[2];if(dt>Math.PI/2){dt-=Math.PI;rr=-rr}else if(dt<-Math.PI/2){dt+=Math.PI;rr=-rr}if(Math.abs(dt)<.1&&Math.abs(rr-k[2])<8){dup=true;break}}if(!dup){pool.push(l);if(pool.length>=80)break}}
+const bk={};for(const l of pool){if(l[1]*57.3>172.5){l[1]-=Math.PI;l[2]=-l[2]}const key=Math.floor((l[1]*57.3+7.5)/15);(bk[key]=bk[key]||[]).push(l)}
+const L=[];for(const key in bk){const g=bk[key],mx=Math.max(...g.map(l=>l[0])),big=g.filter(l=>l[0]>=.4*mx).sort((x,y)=>x[2]-y[2]);const pick=new Set([big[0],big[big.length-1],g[0],g[1]||g[0]]);for(const l of pick)L.push(l)}
+L.sort((x,y)=>y[0]-x[0]);return L.slice(0,16)}
+function sideSupport(P,Q,E,w,h){const dx=Q[0]-P[0],dy=Q[1]-P[1],a=Math.atan2(dy,dx)+Math.PI/2,N=24;let n=0;
+for(let i=0;i<N;i++){const t=(i+.5)/N,x=P[0]+dx*t,y=P[1]+dy*t;if(x<3||y<3||x>w-4||y>h-4){n++;continue}const xi=Math.round(x),yi=Math.round(y);let ok=0;
+for(let oy=-2;oy<=2&&!ok;oy++)for(let ox=-2;ox<=2;ox++){const v=E[(yi+oy)*w+xi+ox];if(v===v){let d=Math.abs(v-a)%Math.PI;d=Math.min(d,Math.PI-d);if(d<.45){ok=1;break}}}n+=ok}return n/N}
+function inter(l1,l2){const c1=Math.cos(l1[1]),s1=Math.sin(l1[1]),c2=Math.cos(l2[1]),s2=Math.sin(l2[1]),det=c1*s2-c2*s1;if(Math.abs(det)<.2)return null;return[(l1[2]*s2-l2[2]*s1)/det,(c1*l2[2]-c2*l1[2])/det]}
+function shapeQuads(g,w,h){const{E,pts}=canny(blur(blur(g,w,h,1),w,h,1),w,h),L=houghLines(E,pts,w,h),n=L.length,out=[],mx=.03*w,my=.03*h;if(n<4)return out;
+const angd=(a,b)=>{let d=Math.abs(a[1]-b[1])%Math.PI;return Math.min(d,Math.PI-d)};
+for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)for(let k=j+1;k<n;k++)for(let m=k+1;m<n;m++){const S=[L[i],L[j],L[k],L[m]];
+for(const[p0,p1,q0,q1]of[[0,1,2,3],[0,2,1,3],[0,3,1,2]]){const A=S[p0],B=S[p1],C=S[q0],D=S[q1];if(angd(A,B)>.7||angd(C,D)>.7)continue;
+const P=[inter(A,C),inter(A,D),inter(B,D),inter(B,C)];if(P.some(q=>!q||q[0]<-mx||q[1]<-my||q[0]>w+mx||q[1]>h+my))continue;
+const cx=(P[0][0]+P[1][0]+P[2][0]+P[3][0])/4,cy=(P[0][1]+P[1][1]+P[2][1]+P[3][1])/4;P.sort((u,v)=>Math.atan2(u[1]-cy,u[0]-cx)-Math.atan2(v[1]-cy,v[0]-cx));
+let ar=0,sg=0,ok=true;for(let t=0;t<4;t++){const u=P[t],v=P[(t+1)%4],o=P[(t+2)%4];ar+=u[0]*v[1]-v[0]*u[1];const cr=(v[0]-u[0])*(o[1]-v[1])-(v[1]-u[1])*(o[0]-v[0]);if(cr===0)ok=false;else if(!sg)sg=Math.sign(cr);else if(sg!==Math.sign(cr))ok=false}
+const af=Math.abs(ar)/2/(w*h);if(!ok||af<.12||af>.98)continue;
+let t0=0;for(let t=1;t<4;t++)if(P[t][0]+P[t][1]<P[t0][0]+P[t0][1])t0=t;const Q=[0,1,2,3].map(t=>P[(t0+t)%4]);
+const sp=[0,1,2,3].map(t=>sideSupport(Q[t],Q[(t+1)%4],E,w,h)),mean=(sp[0]+sp[1]+sp[2]+sp[3])/4,mn=Math.min(...sp);if(mn<.5||mean<.65)continue;
+out.push({q:Q.map(q=>[Math.min(1,Math.max(0,q[0]/w)),Math.min(1,Math.max(0,q[1]/h))]),sc:(.5*mean+.5*mn)*Math.pow(af,.8)})}}
+return out}
+function detectAll(src,px){const sw=src.videoWidth||src.width,sh=src.videoHeight||src.height;if(!sw||!sh)return[];const k=(px||240)/Math.max(sw,sh),w=Math.max(8,Math.round(sw*k)),h=Math.max(8,Math.round(sh*k)),t=mk(w,h);t.getContext("2d",{willReadFrequently:true}).drawImage(src,0,0,w,h);
+const g0=G(t);let out=[];try{out=shapeQuads(g0,w,h).sort((a,b)=>b.sc-a.sc)}catch(e){}
+const col=[];{const g=blur(g0,w,h,2),th=otsu(g);for(const pol of[1,-1])for(const f of[1,.85,1.15,.7,1.3]){const T=th*f,m=new Uint8Array(w*h);for(let i=0;i<m.length;i++)m[i]=(pol>0?g[i]>T:g[i]<=T)?1:0;const r=bigComp(m,w,h);if(r)col.push(r)}}
+const near=(x,r,d)=>x.q.every((p,i)=>Math.hypot(p[0]-r.q[i][0],p[1]-r.q[i][1])<d);
+const all=[...out.slice(0,24).map(r=>({q:r.q,sc:r.sc,m:1})),...col.map(r=>({q:r.q,sc:r.sc,m:2}))];
+for(const r of all)if(all.some(x=>x.m!==r.m&&near(x,r,.08)))r.sc+=.3;
+all.sort((a,b)=>b.sc-a.sc);const u=[];for(const r of all)if(!u.some(x=>near(x,r,.04)))u.push(r);return u.slice(0,5)}
 const detectQuad=s=>{const r=detectAll(s);return r.length?r[0].q:null};
 const cands=c=>detectAll(c).map(x=>x.q);
 const auto=c=>detectQuad(c)||INSET();
@@ -135,8 +172,8 @@ show(1,`<h2>${idx===null?"Página "+(S.pages.length+1):"Repetir página "+(idx+1
 `<button class="sec" id="up">Elegir foto</button><button id="sh" disabled>Capturar</button>`);
 $("#up").onclick=()=>$("#fi").click();$("#fi").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const b=await createImageBitmap(f),c=mk(b.width,b.height);c.getContext("2d").drawImage(b,0,0);add(scale(c,3600))}catch(x){$("#cm").innerHTML='<span class="err">No se pudo leer la imagen.</span>'}};
 (async()=>{try{if(!navigator.mediaDevices?.getUserMedia)throw 0;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:4096},height:{ideal:3072}},audio:false});const v=$("#v");v.srcObject=stream;await v.play();$("#cm").style.display="none";const fit=()=>{const cm=$(".cam");if(!cm||!v.videoWidth)return;cm.style.aspectRatio=v.videoWidth+"/"+v.videoHeight;cm.style.width="min(100%,"+(58*v.videoWidth/v.videoHeight).toFixed(1)+"vh)"};fit();v.onloadedmetadata=fit;S.lq=null;let miss=0;
-S.lt=setInterval(()=>{const lp=$("#lp");if(!lp||!v.videoWidth)return;let q=null;try{q=detectQuad(v)}catch(e){}if(q){miss=0;S.lq=S.lq?q.map((p,i)=>[(p[0]+S.lq[i][0])/2,(p[1]+S.lq[i][1])/2]):q}else if(++miss>3)S.lq=null;
-lp.setAttribute("points",S.lq?S.lq.map(p=>p.join(",")).join(" "):"");$("#gd").style.display=S.lq?"none":"";$("#st").textContent=S.lq?"Documento detectado":"Buscando documento…"},250);const b=$("#sh");b.disabled=false;b.onclick=()=>{const c=mk(v.videoWidth,v.videoHeight);c.getContext("2d").drawImage(v,0,0);add(c)}}catch(e){const m=$("#cm");const st0=$("#st");if(st0)st0.style.display="none";if(m)m.innerHTML=`<span>No se pudo abrir la cámara (permiso denegado o no disponible en este entorno). Usa «Elegir foto», que abre la cámara del sistema, o </span><button class="sm" id="rt">Reintentar</button>`;const r=$("#rt");if(r)r.onclick=()=>cam(S.retake)}})()}
+const tick=()=>{const lp=$("#lp");if(!lp)return;if(!v.videoWidth){S.lt=setTimeout(tick,300);return}let q=null;try{const r=detectAll(v,170);q=r.length?r[0].q:null}catch(e){}if(q){miss=0;S.lq=S.lq?q.map((p,i)=>[(p[0]+S.lq[i][0])/2,(p[1]+S.lq[i][1])/2]):q}else if(++miss>3)S.lq=null;
+lp.setAttribute("points",S.lq?S.lq.map(p=>p.join(",")).join(" "):"");$("#gd").style.display=S.lq?"none":"";$("#st").textContent=S.lq?"Documento detectado":"Buscando documento…";S.lt=setTimeout(tick,200)};tick();const b=$("#sh");b.disabled=false;b.onclick=()=>{const c=mk(v.videoWidth,v.videoHeight);c.getContext("2d").drawImage(v,0,0);add(c)}}catch(e){const m=$("#cm");const st0=$("#st");if(st0)st0.style.display="none";if(m)m.innerHTML=`<span>No se pudo abrir la cámara (permiso denegado o no disponible en este entorno). Usa «Elegir foto», que abre la cámara del sistema, o </span><button class="sm" id="rt">Reintentar</button>`;const r=$("#rt");if(r)r.onclick=()=>cam(S.retake)}})()}
 function add(c){const cs=cands(c),q=cs[0]||S.lq||INSET(),p={src:c,cs,ci:0,autoQ:q,crop:q.map(a=>a.slice()),mode:cs.length||S.lq?"auto":"man",ver:1,msg:cs.length||S.lq?"":"No se ha detectado el documento automáticamente (poco contraste con el fondo). Ajusta las esquinas a mano."};p.th=durl(c);if(S.retake!==null&&S.retake!==undefined){S.pages[S.retake]=p;S.retake=null}else S.pages.push(p);pages()}
 /* Páginas */
 function pages(){const L=S.pages;show(1,`<h2>Página ${L.length}</h2>`+(L.length?L.map((p,i)=>`<div class="card row"><img class="th" src="${p.th}" alt="Página ${i+1}"><div class="grow"><b>Página ${i+1}</b></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="sm sec" data-a="u" data-i="${i}" aria-label="Subir" ${i?"":"disabled"}>▲</button><button class="sm sec" data-a="d" data-i="${i}" aria-label="Bajar" ${i<L.length-1?"":"disabled"}>▼</button><button class="sm sec" data-a="r" data-i="${i}">Repetir</button><button class="sm sec" data-a="x" data-i="${i}" style="color:var(--dan);border-color:var(--dan)">Eliminar</button></div></div>`).join(""):`<p class="mut">No hay páginas. Pulsa «Añadir página».</p>`),`<button class="sec" id="ad">Añadir página</button><button id="fn" ${L.length?"":"disabled"}>Finalizar escaneo</button>`);

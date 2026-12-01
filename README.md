@@ -19,7 +19,7 @@ y abre `http://localhost:8000`.
 - `manifest.webmanifest` y `assets/`: iconos y metadatos para «Añadir a pantalla de inicio».
 
 ## Encuadre y perspectiva
-- En la cámara, la app detecta el documento en tiempo real (fondo distinto del papel) y lo marca en verde.
+- En la cámara, la app detecta el documento en tiempo real por **formas** (bordes + rectas + mejor cuadrilátero) y también por contraste de color, y lo marca en verde.
 - Tras capturar, se elige entre **Encuadre automático** o **Manual** (arrastrar esquinas).
 - El recorte aplica una transformación de perspectiva (homografía), por lo que corrige la inclinación de la cámara. Si las proporciones se parecen a A4 o Carta, se ajustan a ellas.
 
