@@ -25,6 +25,7 @@ y abre `http://localhost:8000`.
 
 ## Limitaciones
 - Además segmenta por **color real** (papel frente a fondo, en los tres canales) y calcula el cuadrilátero que rodea todo el papel, aunque el fondo sea de tono parecido.
+- Los bordes se calculan con los tres canales de color y cada candidato se puntúa por cómo se parece su interior al papel y su exterior al fondo.
 - Solo se aceptan cuadriláteros con las cuatro esquinas entre 70° y 95° (constante `ANG` en `index.html`).
 - «Probar otro encuadre» recorre los encuadres alternativos detectados; si no hay ninguno, pasa a modo Manual y lo avisa.
 - La detección necesita contraste entre papel y fondo; si falla, usa el modo Manual.
